@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cinestream",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-23",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // SPA routes run the Worker first so per-route SEO meta gets injected
+    // into index.html. Static assets (js/css/images/robots/sitemap) still
+    // serve directly from the edge and never invoke the Worker.
+    "run_worker_first": [
+      "/",
+      "/movie/*",
+      "/tv/*",
+      "/watch/*",
+      "/explore/*",
+      "/search",
+      "/person/*",
+      "/mylist",
+      "/profile",
+      "/download-app",
+      "/download-app/*",
+      "/download",
+      "/apk"
+    ]
+  },
+  "vars": {
+    // Canonical origin used for SEO meta/canonical/sitemap URLs.
+    // Change this to your custom domain (or remove it to auto-detect the request origin).
+    "SITE_URL": "https://cinestreams.net"
+  }
+}

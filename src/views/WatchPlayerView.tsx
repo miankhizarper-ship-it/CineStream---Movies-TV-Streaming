@@ -527,13 +527,13 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     // Determine route based on media type & anime mode
     let baseUrl: string;
     if (mediaType === 'movie') {
-      baseUrl = `https://fmov.my/embed/movie/${id}`;
+      baseUrl = `https://stream.fmov.my/embed/movie/${id}`;
     } else if (mediaType === 'anime' || animeMode) {
       // FMOV Anime route: /embed/anime/{id}/{season}/{episode}
-      baseUrl = `https://fmov.my/embed/anime/${id}/${currentSeason}/${currentEpisode}`;
+      baseUrl = `https://stream.fmov.my/embed/anime/${id}/${currentSeason}/${currentEpisode}`;
     } else {
       // FMOV Series route: /embed/series/{id}/{season}/{episode}
-      baseUrl = `https://fmov.my/embed/series/${id}/${currentSeason}/${currentEpisode}`;
+      baseUrl = `https://stream.fmov.my/embed/series/${id}/${currentSeason}/${currentEpisode}`;
     }
 
     const params = new URLSearchParams();

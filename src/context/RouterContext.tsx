@@ -182,7 +182,9 @@ export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const handleUrlChange = () => {
       setCurrentPath(getFullLocation());
-      window.scrollTo(0, 0);
+      // Back/forward must jump instantly. html has scroll-behavior: smooth, so a
+      // plain scrollTo(0, 0) animates and makes browser-back look broken on mobile.
+      window.scrollTo({ top: 0, behavior: 'instant' });
     };
 
     window.addEventListener('popstate', handleUrlChange);

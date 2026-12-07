@@ -47,7 +47,7 @@ export const BottomNav: React.FC = () => {
   ];
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-50 md:hidden bg-[#07080a]/90 backdrop-blur-xl border-t border-white/10 pb-safe shadow-2xl" aria-label="Bottom navigation">
+    <nav className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-[#07080a]/90 backdrop-blur-xl border-t border-white/10 pb-safe shadow-2xl" aria-label="Bottom navigation">
       <div className="grid grid-cols-4 items-center h-16 px-2">
         {tabs.map((tab) => {
           const Icon = tab.icon;

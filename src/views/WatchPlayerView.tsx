@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Tv,
   Server,
   Check,
@@ -99,10 +100,23 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
   const [gesturesModalOpen, setGesturesModalOpen] = useState(false);
   const [subtitlesHelpOpen, setSubtitlesHelpOpen] = useState(false);
   const [theaterMode, setTheaterMode] = useState(false);
+  const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
+  const seasonMenuRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // Playback & Resume State
-  const [resumeTime, setResumeTime] = useState<number | null>(null);
+  // resumeTime is initialized SYNCHRONOUSLY from saved progress so the FIRST iframe
+  // src already carries the resume timestamp. Setting it after mount (old behavior)
+  // changed the src string post-paint and hard-reloaded the stream on every resume.
+  const [resumeTime, setResumeTime] = useState<number | null>(() => {
+    const existing = getHistoryItem(
+      Number(id),
+      historyMediaType,
+      historyMediaType === 'tv' ? Number(initialSeason) || 1 : undefined,
+      historyMediaType === 'tv' ? Number(initialEpisode) || 1 : undefined
+    );
+    return existing?.currentTime && existing.currentTime > 15 ? existing.currentTime : null;
+  });
   const [playbackPosition, setPlaybackPosition] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const positionRef = useRef<number>(0);
@@ -132,11 +146,21 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     return localStorage.getItem('fmov_ep_selector') !== 'false';
   });
   const [animeMode, setAnimeMode] = useState<boolean>(false);
+  // Player gate: the iframe must not mount until the anime-engine check has settled.
+  // animeMode flips after details load; mounting earlier would load /embed/series/
+  // first and then HARD-RELOAD the stream when the key switches to /embed/anime/.
+  const [playerGateOpen, setPlayerGateOpen] = useState<boolean>(false);
 
   // Update refs when state changes
   useEffect(() => {
     positionRef.current = playbackPosition;
   }, [playbackPosition]);
+
+  // Safety valve: never keep the player gate closed longer than 2.5s
+  useEffect(() => {
+    const t = setTimeout(() => setPlayerGateOpen(true), 2500);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     durationRef.current = duration;
@@ -148,6 +172,25 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     setCurrentEpisode(Number(initialEpisode) || 1);
     setUpNextCountdown(null);
   }, [initialSeason, initialEpisode]);
+
+  // Close the season dropdown on outside click / Escape
+  useEffect(() => {
+    if (!seasonMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (seasonMenuRef.current && !seasonMenuRef.current.contains(e.target as Node)) {
+        setSeasonMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSeasonMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [seasonMenuOpen]);
 
   // Load media details
   useEffect(() => {
@@ -173,6 +216,10 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
         }
       } catch (err) {
         console.error('Failed to load player details:', err);
+      } finally {
+        // Open the player gate regardless of outcome so a failing/slow TMDB
+        // response can never leave the stream permanently hidden.
+        if (isMounted) setPlayerGateOpen(true);
       }
     }
     loadDetails();
@@ -566,7 +613,18 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
   }, [resumeTime, server, currentSeason, currentEpisode]);
 
   const title = details?.title || details?.name || 'Streaming Media';
+  const activeSeason = details?.seasons?.find((s) => s.season_number === currentSeason);
+  const activeSeasonLabel = activeSeason
+    ? `${activeSeason.name || `Season ${activeSeason.season_number}`} · ${activeSeason.episode_count} eps`
+    : `Season ${currentSeason}`;
   const saved = details ? isBookmarked(details.id, historyMediaType) : false;
+
+  const handleSelectSeason = (seasonNumber: number) => {
+    setSeasonMenuOpen(false);
+    if (seasonNumber === currentSeason) return;
+    setCurrentSeason(seasonNumber);
+    goToEpisode(1);
+  };
 
   const handleSelectServer = (serverId: string, serverName: string) => {
     setServer(serverId);
@@ -612,7 +670,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
   };
 
   return (
-    <div className="relative min-h-[100dvh] bg-[#07080a] text-white pb-16 selection:bg-[#e50914] selection:text-white overflow-x-hidden">
+    <div className="relative h-[100dvh] bg-[#07080a] text-white selection:bg-[#e50914] selection:text-white overflow-hidden flex flex-col">
       <SEOHead
         title={watchTitle}
         description={watchDescription}
@@ -639,8 +697,8 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Minimalist Player Top Header */}
-      <header className="sticky top-0 z-40 w-full bg-[#07080a]/90 backdrop-blur-xl border-b border-white/[0.08] px-4 sm:px-6 md:px-12 h-14 sm:h-16 flex items-center justify-between gap-4">
+      {/* Minimalist Player Top Header (fixed height — part of the locked screen) */}
+      <header className="relative z-40 shrink-0 w-full bg-[#07080a]/95 backdrop-blur-xl border-b border-white/[0.08] px-3 sm:px-5 h-12 sm:h-14 flex items-center justify-between gap-3">
         {/* Left: Back Button */}
         <AppLink
           to={detailPath}
@@ -697,26 +755,37 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
         </div>
       </header>
 
-      {/* Main Video Viewport & Controls Container */}
-      <div className="max-w-7xl mx-auto px-0 sm:px-6 md:px-12 mt-3 sm:mt-6 space-y-4 sm:space-y-6">
-        {/* Video Player Frame with Glowing Rim when Dimmed */}
+      {/* Cinema Stage — full-width theater player (YouTube cinema mode).
+          Height = perfect 16:9 of viewport width, capped so the control deck
+          always fits on screen. Extra space letterboxes into the black stage. */}
+      <div className="relative z-30 w-full flex-none h-[min(56.25vw,calc(100dvh_-_13.5rem))] sm:h-[min(56.25vw,calc(100dvh_-_14.5rem))] flex items-center justify-center bg-black border-b border-white/10">
         <div
-          className={`relative z-30 w-full aspect-video max-h-[42dvh] sm:max-h-[75vh] sm:rounded-2xl overflow-hidden bg-black transition-all duration-500 border-y sm:border ${
+          className={`relative w-full h-full overflow-hidden bg-black transition-all duration-500 ${
             theaterMode
-              ? 'border-rose-500/50 shadow-[0_0_90px_rgba(229,9,20,0.35)]'
-              : 'border-white/10 shadow-2xl shadow-black/90'
+              ? 'shadow-[0_0_90px_rgba(229,9,20,0.35)]'
+              : 'shadow-2xl shadow-black/90'
           }`}
         >
-          <iframe
-            ref={iframeRef}
-            key={`${id}-${mediaType}-${currentSeason}-${currentEpisode}-${server}-${accentColor}-${animeMode}-${showWatermark}-${upNextOverlay}`}
-            src={buildPlayerUrl()}
-            title={`FMOV Player - ${title}`}
-            className="w-full h-full border-0 absolute inset-0 z-10"
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            allowFullScreen
-          />
+          {playerGateOpen ? (
+            <iframe
+              ref={iframeRef}
+              key={`${id}-${mediaType}-${currentSeason}-${currentEpisode}-${server}-${accentColor}-${animeMode}-${showWatermark}-${upNextOverlay}`}
+              src={buildPlayerUrl()}
+              title={`FMOV Player - ${title}`}
+              className="w-full h-full border-0 absolute inset-0 z-10"
+              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+              allowFullScreen
+            />
+          ) : (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
+              <div className="w-8 h-8 border-[3px] border-[#e50914]/30 border-t-[#e50914] rounded-full animate-spin" />
+              <span className="text-[11px] font-bold tracking-[0.2em] uppercase text-slate-500">
+                Preparing stream
+              </span>
+            </div>
+          )}
         </div>
+      </div>
 
         {/* Floating Undim Quick Button when Dim Mode is active */}
         <AnimatePresence>
@@ -741,97 +810,101 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Below-Player UI Section (Dimmed when theaterMode is true) */}
-        <div className={`transition-all duration-500 ${theaterMode ? 'opacity-20 filter blur-[1px] pointer-events-none' : 'opacity-100'}`}>
-          {/* TV Episode Quick Bar (Next / Prev) */}
+        {/* Control Deck — locked area under the cinema stage. Compact by design
+            so everything fits the viewport; scrolls internally only as a
+            safety valve on very short screens. */}
+        <div className={`w-full flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none transition-all duration-500 ${theaterMode ? 'opacity-20 filter blur-[1px] pointer-events-none' : 'opacity-100'}`}>
+          <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 py-2.5 sm:py-3 space-y-2.5 sm:space-y-3">
+          {/* TV Episode Quick Bar (Next / Prev) — compact */}
           {mediaType === 'tv' && (
-            <div className="flex items-center justify-between px-4 sm:px-0 text-xs mt-2">
+            <div className="flex items-center justify-between text-[11px]">
               <button
                 onClick={handlePrevEpisode}
                 disabled={!hasPrev}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold transition-all ${
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-bold transition-all ${
                   hasPrev
                     ? 'bg-white/5 border-white/10 text-white hover:bg-white/10 active:scale-95 cursor-pointer'
                     : 'opacity-40 border-transparent text-slate-500 cursor-not-allowed'
                 }`}
               >
-                <ChevronLeft className="w-4 h-4 text-rose-500" />
+                <ChevronLeft className="w-3.5 h-3.5 text-rose-500" />
                 <span>Prev Episode</span>
               </button>
 
-              <span className="font-extrabold text-slate-300 text-xs sm:text-sm">
-                Season {currentSeason} · Episode {currentEpisode}
+              <span className="font-extrabold text-slate-300 tracking-wide">
+                S{currentSeason} · E{currentEpisode}
               </span>
 
               <button
                 onClick={handleNextEpisode}
                 disabled={!hasNext}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border font-bold transition-all ${
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-bold transition-all ${
                   hasNext
                     ? 'bg-[#e50914] border-rose-500 text-white hover:bg-rose-500 active:scale-95 shadow-md shadow-rose-950/50 cursor-pointer'
                     : 'opacity-40 border-transparent text-slate-500 cursor-not-allowed'
                 }`}
               >
                 <span>Next Episode</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
-          {/* Stream Server Selection Bar */}
-          <div className="mt-4 mx-4 sm:mx-0 p-4 rounded-2xl bg-[#12131a] border border-white/[0.08] shadow-xl">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-white">
-                <Server className="w-4 h-4 text-[#e50914]" />
-                <span>FMOV Multi-Server Priority & Failover</span>
+          {/* Stream Server Selection — compact chips that wrap to fit.
+              No overflow container: all servers stay visible, never scrolls. */}
+          <div className="p-2.5 rounded-xl bg-[#12131a] border border-white/[0.08] shadow-lg">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-white">
+                <Server className="w-3 h-3 text-[#e50914]" />
+                <span>FMOV Multi-Server Failover</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] text-emerald-400 font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-                  ● Auto-Failover Active
-                </span>
-              </div>
+              <span className="text-[9px] text-emerald-400 font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                ● Auto-Failover
+              </span>
             </div>
 
-            <div className="flex gap-2.5 overflow-x-auto scrollbar-none py-1 [touch-action:pan-x_pan-y]">
+            <div className="flex flex-wrap gap-1.5">
               {SERVERS.map((s) => {
                 const active = server === s.id;
                 return (
                   <button
                     key={s.id}
                     onClick={() => handleSelectServer(s.id, s.name)}
-                    className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-bold transition-all border cursor-pointer ${
                       active
-                        ? 'bg-[#e50914] border-rose-500 text-white shadow-lg shadow-rose-950/60'
+                        ? 'bg-[#e50914] border-rose-500 text-white shadow-md shadow-rose-950/60'
                         : 'bg-white/5 border-white/[0.08] text-slate-300 hover:text-white hover:bg-white/10 active:scale-95'
                     }`}
                   >
-                    <span>{s.name}</span>
+                    <span className="whitespace-nowrap">{s.name}</span>
                     <span
-                      className={`text-[9px] px-1.5 py-0.2 rounded font-black ${
+                      className={`text-[8px] px-1 py-px rounded font-black ${
                         active ? 'bg-black/30 text-white' : 'bg-white/10 text-slate-400'
                       }`}
                     >
                       {s.badge}
                     </span>
-                    {active && <Check className="w-3.5 h-3.5 text-white" />}
+                    {active && <Check className="w-3 h-3 text-white" />}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Media Info Summary Card */}
+          {/* Media Info Summary Card — compact single strip */}
           {details && (
-            <div className="mt-4 mx-4 sm:mx-0 p-4 rounded-2xl bg-[#12131a] border border-white/[0.08] flex items-center justify-between gap-4 shadow-xl">
-              <div className="flex items-center gap-3.5 min-w-0">
+            <div className="p-2.5 rounded-xl bg-[#12131a] border border-white/[0.08] flex items-center justify-between gap-3 shadow-lg">
+              <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={getImageUrl(details.poster_path, 'w185')}
                   alt={title}
-                  className="w-12 h-16 rounded-xl object-cover shrink-0 border border-white/10"
+                  className="w-9 h-[3.25rem] rounded-lg object-cover shrink-0 border border-white/10"
+                  loading="lazy"
+                  decoding="async"
                 />
                 <div className="min-w-0">
-                  <h2 className="text-sm font-extrabold text-white truncate">{title}</h2>
-                  <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
+                  <h2 className="text-xs font-extrabold text-white truncate">{title}</h2>
+                  <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
                     <span className="text-amber-400 font-bold tabular-nums">
                       ★ {details.vote_average ? details.vote_average.toFixed(1) : 'NR'}
                     </span>
@@ -850,7 +923,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={handleToggleBookmark}
-                  className={`p-3 rounded-xl border transition-all active:scale-95 cursor-pointer ${
+                  className={`p-2 rounded-lg border transition-all active:scale-95 cursor-pointer ${
                     saved
                       ? 'bg-[#e50914]/20 border-[#e50914] text-rose-400'
                       : 'bg-white/5 border-white/[0.08] text-slate-200 hover:bg-white/10'
@@ -891,24 +964,87 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
               </div>
 
               {details?.seasons && (
-                <div className="my-3">
-                  <select
-                    value={currentSeason}
-                    onChange={(e) => {
-                      const nextSeason = Number(e.target.value);
-                      setCurrentSeason(nextSeason);
-                      goToEpisode(1);
-                    }}
-                    className="w-full bg-[#161822] border border-white/15 text-white text-xs font-bold rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#e50914]"
+                <div className="my-3 relative" ref={seasonMenuRef}>
+                  {/* Styled Season Dropdown (custom menu — replaces the native select) */}
+                  <button
+                    type="button"
+                    onClick={() => setSeasonMenuOpen((v) => !v)}
+                    aria-haspopup="listbox"
+                    aria-expanded={seasonMenuOpen}
+                    className={`w-full flex items-center justify-between gap-2 bg-[#161822] border text-white text-xs font-bold rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer focus:outline-none ${
+                      seasonMenuOpen
+                        ? 'border-[#e50914]/70 ring-1 ring-[#e50914]/30'
+                        : 'border-white/15 hover:border-[#e50914]/50'
+                    }`}
                   >
-                    {details.seasons
-                      .filter((s) => s.season_number > 0)
-                      .map((s) => (
-                        <option key={s.id} value={s.season_number}>
-                          {s.name || `Season ${s.season_number}`} ({s.episode_count} eps)
-                        </option>
-                      ))}
-                  </select>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="shrink-0 w-5 h-5 rounded-md bg-[#e50914]/20 border border-[#e50914]/40 text-rose-400 text-[9px] font-black flex items-center justify-center">
+                        {currentSeason}
+                      </span>
+                      <span className="truncate">{activeSeasonLabel}</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-rose-400 shrink-0 transition-transform duration-200 ${
+                        seasonMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {seasonMenuOpen && (
+                      <motion.ul
+                        role="listbox"
+                        aria-label="Select season"
+                        initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                        transition={{ duration: 0.16, ease: 'easeOut' }}
+                        className="absolute left-0 right-0 top-full mt-2 z-10 max-h-52 overflow-y-auto scrollbar-none rounded-2xl bg-[#12131d] border border-white/10 shadow-2xl shadow-black/80 p-1.5 space-y-1"
+                      >
+                        {details.seasons
+                          .filter((s) => s.season_number > 0)
+                          .map((s) => {
+                            const isSelected = s.season_number === currentSeason;
+                            return (
+                              <li key={s.id}>
+                                <button
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => handleSelectSeason(s.season_number)}
+                                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-[#e50914]/20 border-[#e50914]/60 text-white'
+                                      : 'bg-transparent border-transparent text-slate-300 hover:bg-white/5 hover:text-white'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className={`shrink-0 w-5 h-5 rounded-md text-[9px] font-black flex items-center justify-center border ${
+                                        isSelected
+                                          ? 'bg-[#e50914] border-[#e50914] text-white'
+                                          : 'bg-white/5 border-white/10 text-slate-400'
+                                      }`}
+                                    >
+                                      {s.season_number}
+                                    </span>
+                                    <span className="truncate">
+                                      {s.name || `Season ${s.season_number}`}
+                                    </span>
+                                  </span>
+                                  <span className="flex items-center gap-1.5 shrink-0">
+                                    <span className="text-[9px] font-bold text-slate-400">
+                                      {s.episode_count} eps
+                                    </span>
+                                    {isSelected && <Check className="w-3.5 h-3.5 text-rose-400" />}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                      </motion.ul>
+                    )}
+                  </AnimatePresence>
                 </div>
               )}
 

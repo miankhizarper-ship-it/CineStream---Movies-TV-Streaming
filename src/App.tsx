@@ -7,6 +7,7 @@ import { WatchlistProvider } from './context/WatchlistContext';
 import { WatchHistoryProvider } from './context/WatchHistoryContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
+import { BottomNav } from './components/BottomNav';
 import { HomeView } from './views/HomeView';
 
 const ClerkAuthRuntime = lazy(() => import('./components/ClerkAuthRuntime'));
@@ -179,6 +180,8 @@ const MainContent: React.FC = () => {
         </div>
       </main>
       {!isWatchPage && <Footer />}
+      {/* Mobile bottom tab bar — hidden automatically on watch routes (and md+) */}
+      {!isWatchPage && <BottomNav />}
       {isOffline && (
         <Suspense fallback={null}>
           <OfflineIndicator />

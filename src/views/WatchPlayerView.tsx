@@ -774,7 +774,6 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
               title={`FMOV Player - ${title}`}
               className="w-full h-full border-0 absolute inset-0 z-10"
               allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-              allowFullScreen
             />
           ) : (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">

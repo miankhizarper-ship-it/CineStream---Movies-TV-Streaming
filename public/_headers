@@ -15,8 +15,18 @@
 /sw.js
   Cache-Control: no-cache
 
-# Baseline security headers for every static asset response
-# (HTML responses get the same headers from worker/index.ts)
+# Baseline security + CORS headers for every static asset response
+# (HTML responses get the same headers from worker/index.ts).
+#
+# CORS: the FMOV player embed (https://stream.fmov.my) fetches public assets
+# cross-origin (e.g. the watermark logo /favicon.png). These are public GETs
+# with no credentials, so a wildcard Access-Control-Allow-Origin is safe and
+# covers the embed origin plus any other origin the player may load from.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: Range, Content-Type, Accept, Origin
+  Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges
+  Access-Control-Max-Age: 86400

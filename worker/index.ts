@@ -28,6 +28,35 @@ interface Env {
 
 const HTML_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=86400';
 
+/**
+ * CORS policy for responses produced by this Worker (SPA HTML navigations and
+ * passthrough routes). The FMOV player embed (https://stream.fmov.my) fetches
+ * public resources from this origin cross-origin; everything served here is a
+ * public GET with no credentials, so a wildcard origin is safe and covers the
+ * embed origin plus any other origin the player may load from. Static assets
+ * (favicon.png, js/css/images) never reach the Worker — they get the same
+ * headers from public/_headers.
+ */
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Range, Content-Type, Accept, Origin',
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+  'Access-Control-Max-Age': '86400',
+};
+
+function withCors(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(CORS_HEADERS)) {
+    headers.set(name, value);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function escapeHtmlAttr(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -69,6 +98,12 @@ export default {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
 
+    // CORS preflight for cross-origin GETs (e.g. the embedded player probing
+    // public resources): answer immediately without touching the asset store.
+    if (method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { ...CORS_HEADERS } });
+    }
+
     // HTML navigations (SPA routes like /, /movie/123, /tv/9/watch/1/2 ...)
     // get route-specific SEO meta injected into index.html. Only GET/HEAD on
     // the worker-first routes reach this branch, so all of them are SPA pages.
@@ -97,14 +132,16 @@ export default {
       headers.set('X-Content-Type-Options', 'nosniff');
       headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-      return new Response(method === 'HEAD' ? null : injected, {
-        status: 200,
-        headers,
-      });
+      return withCors(
+        new Response(method === 'HEAD' ? null : injected, {
+          status: 200,
+          headers,
+        })
+      );
     }
 
-    // Everything else (robots.txt, sitemap.xml, stray assets, HEAD/OPTIONS, bots)
-    // is passed through to the asset store untouched.
-    return env.ASSETS.fetch(request);
+    // Everything else (robots.txt, sitemap.xml, stray assets, bots) is passed
+    // through to the asset store untouched, with CORS headers attached.
+    return withCors(await env.ASSETS.fetch(request));
   },
 };

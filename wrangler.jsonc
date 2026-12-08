@@ -26,7 +26,11 @@
       "/download-app",
       "/download-app/*",
       "/download",
-      "/apk"
+      "/apk",
+      // The FMOV embed fetches the watermark logo cross-origin; routing it
+      // through the Worker lets OPTIONS preflights get a proper 204+CORS
+      // response instead of the asset store's bare 405.
+      "/favicon.png"
     ]
   },
   "vars": {

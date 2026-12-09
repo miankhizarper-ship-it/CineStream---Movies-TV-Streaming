@@ -892,47 +892,6 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
             </div>
           )}
 
-          {/* Stream Server Selection — compact chips that wrap to fit.
-              No overflow container: all servers stay visible, never scrolls. */}
-          <div className="p-2.5 rounded-xl bg-[#12131a] border border-white/[0.08] shadow-lg">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-white">
-                <Server className="w-3 h-3 text-[#e50914]" />
-                <span>Vidorift Multi-Server Failover</span>
-              </div>
-              <span className="text-[9px] text-emerald-400 font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-                ● Auto-Failover
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {SERVERS.map((s) => {
-                const active = server === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => handleSelectServer(s.id, s.name)}
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-bold transition-all border cursor-pointer ${
-                      active
-                        ? 'bg-[#e50914] border-rose-500 text-white shadow-md shadow-rose-950/60'
-                        : 'bg-white/5 border-white/[0.08] text-slate-300 hover:text-white hover:bg-white/10 active:scale-95'
-                    }`}
-                  >
-                    <span className="whitespace-nowrap">{s.name}</span>
-                    <span
-                      className={`text-[8px] px-1 py-px rounded font-black ${
-                        active ? 'bg-black/30 text-white' : 'bg-white/10 text-slate-400'
-                      }`}
-                    >
-                      {s.badge}
-                    </span>
-                    {active && <Check className="w-3 h-3 text-white" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Media Info Summary Card — compact single strip */}
           {details && (
             <div className="p-2.5 rounded-xl bg-[#12131a] border border-white/[0.08] flex items-center justify-between gap-3 shadow-lg">

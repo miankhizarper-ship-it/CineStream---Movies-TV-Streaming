@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cinestream",
+  "name": "cinestream-vidrift",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-23",
   "observability": {

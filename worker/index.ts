@@ -30,7 +30,7 @@ const HTML_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=86400';
 
 /**
  * CORS policy for responses produced by this Worker (SPA HTML navigations and
- * passthrough routes). The FMOV player embed (https://stream.fmov.my) fetches
+ * passthrough routes). The Vidorift player embed (https://embed.vidrift.net) fetches
  * public resources from this origin cross-origin; everything served here is a
  * public GET with no credentials, so a wildcard origin is safe and covers the
  * embed origin plus any other origin the player may load from. Static assets

@@ -127,25 +127,77 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
 
   // Player Configuration Preferences (saved to localStorage)
   const [server, setServer] = useState<string>(() => {
-    if (mediaType === 'anime') return 'core';
-    return localStorage.getItem('fmov_server') || 'auto';
+    return localStorage.getItem('vidrift_server') || 'auto';
   });
   const [accentColor, setAccentColor] = useState<string>(() => {
-    return localStorage.getItem('fmov_color') || 'e50914';
+    return localStorage.getItem('vidrift_color') || 'e50914';
   });
   const [autoplayNextEpisode, setAutoplayNextEpisode] = useState<boolean>(() => {
-    return localStorage.getItem('fmov_autoplay_next') !== 'false';
+    return localStorage.getItem('vidrift_autoplay_next') !== 'false';
   });
   const [upNextOverlay, setUpNextOverlay] = useState<boolean>(() => {
-    return localStorage.getItem('fmov_overlay') === 'true';
+    return localStorage.getItem('vidrift_overlay') === 'true';
   });
   const [showWatermark, setShowWatermark] = useState<boolean>(() => {
-    return localStorage.getItem('fmov_watermark') !== 'false';
+    return localStorage.getItem('vidrift_watermark') !== 'false';
   });
   const [inPlayerEpisodeSelector, setInPlayerEpisodeSelector] = useState<boolean>(() => {
-    return localStorage.getItem('fmov_ep_selector') !== 'false';
+    return localStorage.getItem('vidrift_ep_selector') !== 'false';
   });
   const [animeMode, setAnimeMode] = useState<boolean>(false);
+
+  // AniList id resolution for the Vidorift anime route (/embed/anilist/...).
+  // Vidorift's anime routes are AniList-based, so the TMDB title is mapped to
+  // an AniList id via the public AniList GraphQL API, cached per TMDB id.
+  const [anilistId, setAnilistId] = useState<number | null>(null);
+  useEffect(() => {
+    if (mediaType !== 'anime' && !animeMode) return;
+    const name = details?.title || details?.name;
+    if (!name) return;
+    let cancelled = false;
+    const resolve = async () => {
+      const cacheKey = `vidrift_anilist_${id}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        if (!cancelled) setAnilistId(Number(cached));
+        return;
+      }
+      try {
+        const res = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: `query ($search: String) {
+              Page(perPage: 5) {
+                media(search: $search, type: ANIME) {
+                  id
+                  format
+                  title { romaji english native }
+                }
+              }
+            }`,
+            variables: { search: name },
+          }),
+        });
+        const json = await res.json();
+        const media: Array<{ id: number; format?: string }> = json?.data?.Page?.media || [];
+        // AniList splits seasons into separate entries and the TMDB season
+        // title usually matches its AniList entry; prefer TV format matches.
+        const match = media.find((m) => m.format === 'TV') || media[0];
+        if (match?.id && !cancelled) {
+          setAnilistId(match.id);
+          sessionStorage.setItem(cacheKey, String(match.id));
+        }
+      } catch {
+        // Resolution failed — buildPlayerUrl falls back to the /tv/ route
+        // (Vidorift anime is TV under the hood, TMDB ids work there).
+      }
+    };
+    resolve();
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaType, animeMode, id, details]);
   // Player gate: the iframe must not mount until the anime-engine check has settled.
   // animeMode flips after details load; mounting earlier would load /embed/series/
   // first and then HARD-RELOAD the stream when the key switches to /embed/anime/.
@@ -347,116 +399,87 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     }
   }, [hasPrev, currentEpisodesList, currentEpIndex, goToEpisode]);
 
-  // FMOV Official JavaScript postMessage API Handler
+  // Vidorift postMessage API Handler (https://vidrift.net/docs)
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       try {
+        // Only accept messages from the Vidorift embed origins (.net is the
+        // current host; legacy .in serves the same player and messages).
+        if (!/^https:\/\/embed\.vidrift\.(net|in)$/.test(event.origin)) return;
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (!data) return;
+        if (!data || typeof data.type !== 'string' || !data.type.startsWith('vidrift:')) return;
 
-        // 1. Official FMOV postMessage event protocol (source === 'fmov')
-        if (data.source === 'fmov') {
-          switch (data.event) {
-            case 'ready':
-              console.log('[FMOV] Player initialized and ready');
-              if (resumeTime && resumeTime > 15 && iframeRef.current?.contentWindow) {
-                try {
-                  iframeRef.current.contentWindow.postMessage(
-                    { source: 'fmov-parent', event: 'seek', time: resumeTime },
-                    '*'
-                  );
-                  iframeRef.current.contentWindow.postMessage(
-                    JSON.stringify({ source: 'fmov-parent', event: 'seek', time: resumeTime }),
-                    '*'
-                  );
-                } catch {}
-              }
-              break;
-            case 'play':
-              console.log('[FMOV] Playback started');
-              break;
-            case 'pause':
-              if (typeof data.data?.currentTime === 'number') {
-                const pauseTime = Math.floor(data.data.currentTime);
-                setPlaybackPosition(pauseTime);
-                updateProgress(
-                  Number(id),
-                  historyMediaType,
-                  pauseTime,
-                  durationRef.current,
-                  historyMediaType === 'tv' ? currentSeason : undefined,
-                  historyMediaType === 'tv' ? currentEpisode : undefined
-                );
-              }
-              break;
-            case 'timeupdate':
-              if (typeof data.data?.currentTime === 'number') {
-                const cur = Math.floor(data.data.currentTime);
-                const dur = data.data.duration ? Math.floor(data.data.duration) : durationRef.current;
-                setPlaybackPosition(cur);
-                if (dur > 0) setDuration(dur);
-
-                updateProgress(
-                  Number(id),
-                  historyMediaType,
-                  cur,
-                  dur,
-                  historyMediaType === 'tv' ? currentSeason : undefined,
-                  historyMediaType === 'tv' ? currentEpisode : undefined
-                );
-              }
-              break;
-            case 'ended':
-              console.log('[FMOV] Video finished');
-              // Mark fully watched
-              if (durationRef.current > 0) {
-                updateProgress(
-                  Number(id),
-                  historyMediaType,
-                  durationRef.current,
-                  durationRef.current,
-                  historyMediaType === 'tv' ? currentSeason : undefined,
-                  historyMediaType === 'tv' ? currentEpisode : undefined
-                );
-              }
-              // Auto transition to next episode if TV/Anime
-              if ((mediaType === 'tv' || mediaType === 'anime') && hasNext && autoplayNextEpisode) {
-                showToast('Next episode starting automatically...', 'info');
-                handleNextEpisode();
-              }
-              break;
-          }
-          return;
-        }
-
-        // 2. Generic fallback message parsing
-        let time: number | undefined;
-        let dur: number | undefined;
-
-        if (typeof data.currentTime === 'number') time = data.currentTime;
-        else if (typeof data.time === 'number') time = data.time;
-        else if (typeof data.seconds === 'number') time = data.seconds;
-        else if (data.data && typeof data.data.currentTime === 'number') time = data.data.currentTime;
-
-        if (typeof data.duration === 'number') dur = data.duration;
-        else if (data.data && typeof data.data.duration === 'number') dur = data.data.duration;
-
-        if (time !== undefined && time >= 0) {
-          const validTime = Math.floor(time);
-          setPlaybackPosition(validTime);
+        const commitProgress = (cur: number, dur?: number) => {
+          setPlaybackPosition(cur);
           if (dur && dur > 0) setDuration(Math.floor(dur));
-
           updateProgress(
             Number(id),
             historyMediaType,
-            validTime,
-            dur || durationRef.current,
+            cur,
+            dur && dur > 0 ? Math.floor(dur) : durationRef.current,
             historyMediaType === 'tv' ? currentSeason : undefined,
             historyMediaType === 'tv' ? currentEpisode : undefined
           );
+        };
+
+        switch (data.type) {
+          case 'vidrift:progress':
+            // Every 5s while playing; carries currentTime/duration plus
+            // tmdbId/mediaType/season/episode.
+            if (typeof data.currentTime === 'number') {
+              commitProgress(Math.floor(data.currentTime), data.duration);
+            }
+            break;
+          case 'vidrift:paused':
+          case 'vidrift:unpaused':
+            if (typeof data.currentTime === 'number') {
+              commitProgress(Math.floor(data.currentTime), data.duration);
+            }
+            break;
+          case 'vidrift:state':
+            if (typeof data.duration === 'number' && data.duration > 0) {
+              setDuration(Math.floor(data.duration));
+            }
+            break;
+          case 'vidrift:ended':
+            console.log('[VIDRIFT] Video finished');
+            // Mark fully watched
+            if (durationRef.current > 0) {
+              commitProgress(durationRef.current, durationRef.current);
+            }
+            // Auto transition to next episode if TV/Anime
+            if ((mediaType === 'tv' || mediaType === 'anime') && hasNext && autoplayNextEpisode) {
+              showToast('Next episode starting automatically...', 'info');
+              handleNextEpisode();
+            }
+            break;
+          case 'vidrift:episode':
+          case 'vidrift:nextup-play': {
+            // Viewer picked an episode (or Up Next advanced) inside the
+            // player; keep our route/state in sync (events carry season/episode).
+            const ep = Number(data.episode);
+            const season = Number(data.season);
+            if (ep > 0 && (mediaType === 'tv' || mediaType === 'anime')) {
+              if (season > 0 && season !== currentSeason) {
+                setCurrentSeason(season);
+                setCurrentEpisode(ep);
+                navigate(`/watch/${mediaType === 'anime' ? 'anime' : 'tv'}/${id}/${season}/${ep}`);
+                showToast(`Loaded Episode ${ep}`, 'info');
+              } else if (ep !== currentEpisode) {
+                goToEpisode(ep);
+              }
+            }
+            break;
+          }
+          case 'vidrift:wont-play':
+            console.log('[VIDRIFT] Stream unavailable:', data.reason || 'unknown');
+            break;
+          case 'vidrift:command-error':
+            console.log('[VIDRIFT] Command error:', data.command, data.reason);
+            break;
         }
       } catch {
-        // Cross-origin message parse fallback
+        // Ignore malformed cross-origin messages
       }
     };
 
@@ -471,6 +494,8 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     hasNext,
     autoplayNextEpisode,
     handleNextEpisode,
+    goToEpisode,
+    navigate,
     updateProgress,
     showToast,
   ]);
@@ -522,95 +547,101 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     };
   }, [id, mediaType, historyMediaType, currentSeason, currentEpisode, updateProgress]);
 
-  // Build FMOV embed URL matching documentation specifications
+  // Build Vidorift embed URL (https://vidrift.net/docs#quickstart)
   const buildPlayerUrl = () => {
-    // Determine route based on media type & anime mode
+    // Determine route based on media type & anime mode. The anime route is
+    // AniList-based (episodes counted per AniList entry, from 1); when the
+    // AniList id is not resolved (yet) we fall back to the /tv/ route —
+    // Vidorift anime is TV under the hood, so TMDB ids work there too.
     let baseUrl: string;
     if (mediaType === 'movie') {
-      baseUrl = `https://stream.fmov.my/embed/movie/${id}`;
-    } else if (mediaType === 'anime' || animeMode) {
-      // FMOV Anime route: /embed/anime/{id}/{season}/{episode}
-      baseUrl = `https://stream.fmov.my/embed/anime/${id}/${currentSeason}/${currentEpisode}`;
+      baseUrl = `https://embed.vidrift.net/embed/movie/${id}`;
+    } else if ((mediaType === 'anime' || animeMode) && anilistId) {
+      baseUrl = `https://embed.vidrift.net/embed/anilist/${anilistId}/${currentEpisode}`;
     } else {
-      // FMOV Series route: /embed/series/{id}/{season}/{episode}
-      baseUrl = `https://stream.fmov.my/embed/series/${id}/${currentSeason}/${currentEpisode}`;
+      baseUrl = `https://embed.vidrift.net/embed/tv/${id}/${currentSeason}/${currentEpisode}`;
     }
 
+    const label = details?.title || details?.name || 'Streaming Media';
     const params = new URLSearchParams();
 
-    // 1. Accent Color (defaults to requested Cyber Teal 14b8a6 for anime)
+    // 1. Loading-card title, branding & accent color (6-digit hex)
+    params.set('title', label);
+    params.set('brand', 'CineStream');
+    params.set('brandLogo', `${window.location.origin}/favicon.png`);
     const effectiveColor = (mediaType === 'anime' && accentColor === 'e50914') ? '14b8a6' : accentColor;
-    params.set('color', effectiveColor);
+    params.set('brandColor', effectiveColor);
 
-    // 2. Server Pinning: Default to 'core' server for anime
-    const effectiveServer = mediaType === 'anime'
-      ? (server && server !== 'auto' ? server : 'core')
-      : (server && server !== 'auto' ? server : null);
-    if (effectiveServer) {
-      params.set('server', effectiveServer);
-    }
-
-    // 3. Custom Watermark Logo & Click-through link
+    // 2. Watermark (1 = reuse brandLogo)
     if (showWatermark) {
-      const logoUrl = `${window.location.origin}/favicon.png`;
-      params.set('logo', logoUrl);
-      params.set('logoLink', window.location.origin);
+      params.set('watermark', '1');
     }
 
-    // 4. Autoplay (1 or 0)
-    params.set('autoplay', '1');
-
-    // 5. Episode & Series/Anime parameters
-    params.set('episodeSelector', 'false');
-    if (mediaType === 'tv' || mediaType === 'anime') {
-      params.set('autoplayNextEpisode', autoplayNextEpisode ? 'true' : 'false');
-      params.set('nextEpisode', hasNext ? 'true' : 'true');
-      if (upNextOverlay) {
-        params.set('overlay', 'true');
-      } else {
-        params.set('overlay', 'false');
-      }
+    // 3. Loading-card poster (TMDB backdrop when available)
+    if (details?.backdrop_path) {
+      params.set('poster', getImageUrl(details.backdrop_path, 'w780'));
     }
 
-    // 6. Resume Timestamp
-    if (resumeTime && resumeTime > 15) {
-      const tSec = Math.floor(resumeTime).toString();
-      params.set('start', tSec);
-      params.set('t', tSec);
-      params.set('time', tSec);
+    // 4. In-player episode selector can be hidden via the hide list
+    if (!inPlayerEpisodeSelector) {
+      params.set('hide', 'episodes');
     }
 
+    // 5. Auto-advance: on by default; opt out only when the pref is off
+    if (!autoplayNextEpisode) {
+      params.set('autonext', '0');
+    }
+
+    // NOTE (docs): there is no start-time URL parameter — resume is sent via
+    // the vidrift:resume postMessage (see sendPlayerCommands below); autoplay
+    // is on by default (autoplay=0 would wait for a click); server/quality is
+    // controlled via vidrift:set, so no server URL parameter is passed.
     const queryString = params.toString();
-    const hash = resumeTime && resumeTime > 15 ? `#t=${Math.floor(resumeTime)}` : '';
-
-    return `${baseUrl}?${queryString}${hash}`;
+    return `${baseUrl}?${queryString}`;
   };
 
-  // Send postMessage seek command when player is loaded or resumes
+  // Send Vidorift parent commands once the iframe is up: resume timestamp and
+  // Up Next info. vidrift:resume is queued by the player until the video is
+  // ready, so sending early is safe (there is no start-time URL parameter).
+  const sendPlayerCommands = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      if (resumeTime && resumeTime > 15) {
+        win.postMessage(
+          { type: 'vidrift:resume', currentTime: Math.floor(resumeTime) },
+          'https://embed.vidrift.net'
+        );
+      }
+      if (mediaType === 'tv' || mediaType === 'anime') {
+        const nextEp = hasNext && upNextOverlay ? currentEpisodesList[currentEpIndex + 1] : null;
+        win.postMessage(
+          {
+            type: 'vidrift:nextup-info',
+            next: nextEp
+              ? {
+                  season: currentSeason,
+                  episode: nextEp.episode_number,
+                  name: nextEp.name,
+                  still: nextEp.still_path ? getImageUrl(nextEp.still_path, 'w300') : undefined,
+                }
+              : null,
+          },
+          'https://embed.vidrift.net'
+        );
+      }
+    } catch {}
+  }, [resumeTime, mediaType, hasNext, upNextOverlay, currentEpisodesList, currentEpIndex, currentSeason]);
+
   useEffect(() => {
-    if (resumeTime && resumeTime > 15) {
-      const sendSeek = () => {
-        if (iframeRef.current?.contentWindow) {
-          try {
-            iframeRef.current.contentWindow.postMessage(
-              { source: 'fmov-parent', event: 'seek', time: resumeTime },
-              '*'
-            );
-            iframeRef.current.contentWindow.postMessage(
-              JSON.stringify({ source: 'fmov-parent', event: 'seek', time: resumeTime }),
-              '*'
-            );
-          } catch {}
-        }
-      };
-      const t1 = setTimeout(sendSeek, 1200);
-      const t2 = setTimeout(sendSeek, 3000);
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
-    }
-  }, [resumeTime, server, currentSeason, currentEpisode]);
+    if (!playerGateOpen) return;
+    const t1 = setTimeout(sendPlayerCommands, 1500);
+    const t2 = setTimeout(sendPlayerCommands, 4000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [playerGateOpen, sendPlayerCommands]);
 
   const title = details?.title || details?.name || 'Streaming Media';
   const activeSeason = details?.seasons?.find((s) => s.season_number === currentSeason);
@@ -628,7 +659,18 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
 
   const handleSelectServer = (serverId: string, serverName: string) => {
     setServer(serverId);
-    localStorage.setItem('fmov_server', serverId);
+    localStorage.setItem('vidrift_server', serverId);
+    // Vidorift has no server URL parameter — servers are switched at runtime
+    // via vidrift:set (unknown labels come back as vidrift:command-error and
+    // are ignored by the player).
+    if (iframeRef.current?.contentWindow) {
+      try {
+        iframeRef.current.contentWindow.postMessage(
+          { type: 'vidrift:set', server: serverId },
+          'https://embed.vidrift.net'
+        );
+      } catch {}
+    }
     showToast(`Stream server set to ${serverName}`, 'info');
   };
 
@@ -771,9 +813,10 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
               ref={iframeRef}
               key={`${id}-${mediaType}-${currentSeason}-${currentEpisode}-${server}-${accentColor}-${animeMode}-${showWatermark}-${upNextOverlay}`}
               src={buildPlayerUrl()}
-              title={`FMOV Player - ${title}`}
+              title={`Vidorift Player - ${title}`}
               className="w-full h-full border-0 absolute inset-0 z-10"
-              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+              allowFullScreen
+              allow="autoplay; fullscreen"
             />
           ) : (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
@@ -855,7 +898,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-white">
                 <Server className="w-3 h-3 text-[#e50914]" />
-                <span>FMOV Multi-Server Failover</span>
+                <span>Vidorift Multi-Server Failover</span>
               </div>
               <span className="text-[9px] text-emerald-400 font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
                 ● Auto-Failover
@@ -1094,7 +1137,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
         )}
       </AnimatePresence>
 
-      {/* FMOV Player Configuration & Customization Drawer */}
+      {/* Vidorift Player Configuration & Customization Drawer */}
       <AnimatePresence>
         {settingsDrawerOpen && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex flex-col justify-end sm:flex-row sm:justify-end">
@@ -1131,7 +1174,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
                       key={c.id}
                       onClick={() => {
                         setAccentColor(c.id);
-                        localStorage.setItem('fmov_color', c.id);
+                        localStorage.setItem('vidrift_color', c.id);
                         showToast(`Theme updated to ${c.name}`, 'info');
                       }}
                       className={`h-9 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
@@ -1192,7 +1235,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
                     checked={upNextOverlay}
                     onChange={(e) => {
                       setUpNextOverlay(e.target.checked);
-                      localStorage.setItem('fmov_overlay', e.target.checked ? 'true' : 'false');
+                      localStorage.setItem('vidrift_overlay', e.target.checked ? 'true' : 'false');
                     }}
                     className="w-4 h-4 accent-[#e50914] cursor-pointer"
                   />
@@ -1212,7 +1255,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
                       checked={autoplayNextEpisode}
                       onChange={(e) => {
                         setAutoplayNextEpisode(e.target.checked);
-                        localStorage.setItem('fmov_autoplay_next', e.target.checked ? 'true' : 'false');
+                        localStorage.setItem('vidrift_autoplay_next', e.target.checked ? 'true' : 'false');
                       }}
                       className="w-4 h-4 accent-[#e50914] cursor-pointer"
                     />
@@ -1232,7 +1275,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
                     checked={showWatermark}
                     onChange={(e) => {
                       setShowWatermark(e.target.checked);
-                      localStorage.setItem('fmov_watermark', e.target.checked ? 'true' : 'false');
+                      localStorage.setItem('vidrift_watermark', e.target.checked ? 'true' : 'false');
                     }}
                     className="w-4 h-4 accent-[#e50914] cursor-pointer"
                   />

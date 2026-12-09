@@ -18,7 +18,7 @@
 # Baseline security + CORS headers for every static asset response
 # (HTML responses get the same headers from worker/index.ts).
 #
-# CORS: the FMOV player embed (https://stream.fmov.my) fetches public assets
+# CORS: the Vidorift player embed (https://embed.vidrift.net) fetches public assets
 # cross-origin (e.g. the watermark logo /favicon.png). These are public GETs
 # with no credentials, so a wildcard Access-Control-Allow-Origin is safe and
 # covers the embed origin plus any other origin the player may load from.

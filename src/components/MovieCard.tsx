@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Play, Plus, Check, Star, Share2 } from 'lucide-react';
-import { TMDBMedia, getImageUrl } from '../lib/tmdb';
+import { Play, Plus, Check, Star, Share2, Lock } from 'lucide-react';
+import { TMDBMedia, getImageUrl, isUpcoming } from '../lib/tmdb';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
@@ -44,6 +44,8 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   const rating = media.vote_average ? media.vote_average.toFixed(1) : 'NR';
   const saved = isBookmarked(media.id, type);
   const detailPath = isAnime ? `/tv/${media.id}` : `/${type}/${media.id}`;
+  // Not released yet (future release_date / first_air_date) → Coming Soon card
+  const upcoming = isUpcoming(media);
 
   // Match percentage simulation based on rating
   const matchPercentage = Math.min(99, Math.max(78, Math.round((media.vote_average || 7.5) * 10)));
@@ -83,6 +85,8 @@ export const MovieCard: React.FC<MovieCardProps> = ({
 
   const handlePlayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    // Unreleased titles have no playable stream — the locked button is inert.
+    if (upcoming) return;
     if (isAnime) {
       navigate(`/watch/tv/${media.id}/1/1`);
     } else if (type === 'tv') {
@@ -232,15 +236,28 @@ export const MovieCard: React.FC<MovieCardProps> = ({
 
             {/* Action Row */}
             <div className="flex items-center gap-2 pt-3 border-t border-white/10 pointer-events-auto">
-              <button
-                onClick={handlePlayClick}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#e50914] hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-950/70 transition-colors cursor-pointer"
-                title="Watch now"
-                aria-label={`Play ${title}`}
-              >
-                <Play className="w-3.5 h-3.5 fill-white" />
-                <span>Play</span>
-              </button>
+              {upcoming ? (
+                <button
+                  disabled
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white/10 border border-white/15 text-slate-400 text-xs font-bold cursor-not-allowed"
+                  title={`${title} — Coming Soon`}
+                  aria-label={`${title} — Coming Soon`}
+                  aria-disabled="true"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Coming Soon</span>
+                </button>
+              ) : (
+                <button
+                  onClick={handlePlayClick}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#e50914] hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-950/70 transition-colors cursor-pointer"
+                  title="Watch now"
+                  aria-label={`Play ${title}`}
+                >
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>Play</span>
+                </button>
+              )}
 
               <button
                 onClick={handleBookmarkToggle}

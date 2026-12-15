@@ -198,6 +198,17 @@ const FALLBACK_MOVIES: TMDBMedia[] = [
     release_date: '2026-04-01',
   },
   {
+    id: 1006,
+    title: 'Star Wars: Starfighter',
+    name: 'Star Wars: Starfighter',
+    overview: 'A new standalone adventure set in a previously unexplored era of the Star Wars galaxy, directed by Shawn Levy.',
+    poster_path: '/assets/aistudio/explore_4dddd803.webp',
+    backdrop_path: '/assets/aistudio/home_b3b198ff.webp',
+    media_type: 'movie',
+    vote_average: 0,
+    release_date: '2027-05-28',
+  },
+  {
     id: 2001,
     name: 'The Last Kingdom',
     title: 'The Last Kingdom',
@@ -351,7 +362,7 @@ async function fetchTMDB<T>(
       }
 
       // Graceful fallback mock data so movies sections & cards ALWAYS display
-      if (endpoint.includes('/trending/') || endpoint.includes('/movie/popular') || endpoint.includes('/discover/movie') || endpoint.includes('/movie/top_rated')) {
+      if (endpoint.includes('/trending/') || endpoint.includes('/movie/popular') || endpoint.includes('/discover/movie') || endpoint.includes('/movie/top_rated') || endpoint.includes('/movie/upcoming')) {
         return { results: FALLBACK_MOVIES, total_pages: 1, total_results: FALLBACK_MOVIES.length } as unknown as T;
       }
       if (endpoint.includes('/tv/popular') || endpoint.includes('/tv/top_rated') || endpoint.includes('/discover/tv') || endpoint.includes('/tv/on_the_air')) {
@@ -461,6 +472,22 @@ export interface DiscoverParams {
   include_adult?: boolean;
 }
 
+/**
+ * "Coming Soon" detection: a title is unreleased when its TMDB release
+ * (movie) or first-air (TV) date is still in the future. Titles without any
+ * date are treated as already released, so the Watch/Play flow stays intact.
+ * Compared at date level (UTC): the release day itself counts as released.
+ * Used everywhere a watch button renders (cards, hero, details page).
+ */
+export function isUpcoming(
+  media: Pick<TMDBMedia, 'release_date' | 'first_air_date'> | null | undefined
+): boolean {
+  const date = media?.release_date || media?.first_air_date;
+  if (!date) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  return date > today;
+}
+
 // API Methods
 export const tmdb = {
   // Trending
@@ -525,6 +552,16 @@ export const tmdb = {
 
   getAiringTodayTV: async (page = 1): Promise<{ results: TMDBMedia[]; total_pages: number; total_results: number }> => {
     return fetchTMDB('/tv/airing_today', { page });
+  },
+
+  // TV has no dedicated /tv/upcoming endpoint — discover by first air date.
+  getUpcomingTV: async (page = 1): Promise<{ results: TMDBMedia[]; total_pages: number; total_results: number }> => {
+    const today = new Date().toISOString().slice(0, 10);
+    return fetchTMDB('/discover/tv', {
+      page,
+      sort_by: 'popularity.desc',
+      'first_air_date.gte': today,
+    });
   },
 
   getAnimeSeries: async (page = 1): Promise<{ results: TMDBMedia[]; total_pages: number }> => {

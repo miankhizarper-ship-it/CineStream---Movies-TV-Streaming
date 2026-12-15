@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Play, Info, Plus, Check, Star } from 'lucide-react';
-import { tmdb, TMDBMedia, getBackdropUrl } from '../lib/tmdb';
+import { Play, Info, Plus, Check, Star, Lock } from 'lucide-react';
+import { tmdb, TMDBMedia, getBackdropUrl, isUpcoming } from '../lib/tmdb';
 import { MovieRow } from '../components/MovieRow';
 import { MediaLogo } from '../components/MediaLogo';
 import { SEOHead } from '../components/SEOHead';
@@ -79,6 +79,7 @@ export const HomeView: React.FC = () => {
   const [trending, setTrending] = useState<TMDBMedia[]>([]);
   const [popularMovies, setPopularMovies] = useState<TMDBMedia[]>([]);
   const [topRatedTV, setTopRatedTV] = useState<TMDBMedia[]>([]);
+  const [upcoming, setUpcoming] = useState<TMDBMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,10 +90,12 @@ export const HomeView: React.FC = () => {
         setLoading(true);
         setError(null);
 
-        const [trendRes, popMovRes, topTvRes] = await Promise.all([
+        const [trendRes, popMovRes, topTvRes, upMovRes, upTvRes] = await Promise.all([
           tmdb.getTrending('all', 'day'),
           tmdb.getPopularMovies(1),
           tmdb.getTopRatedTV(1),
+          tmdb.getUpcomingMovies(1),
+          tmdb.getUpcomingTV(1),
         ]);
 
         if (!isMounted) return;
@@ -101,6 +104,20 @@ export const HomeView: React.FC = () => {
         setTrending(trendList);
         setPopularMovies(popMovRes.results || []);
         setTopRatedTV(topTvRes.results || []);
+
+        // Upcoming movies + TV merged into one "Coming Soon" row, soonest first
+        const upcomingList = [
+          ...(upMovRes.results || []).map((m) => ({ ...m, media_type: 'movie' as const })),
+          ...(upTvRes.results || []).map((m) => ({ ...m, media_type: 'tv' as const })),
+        ]
+          .filter((m) => isUpcoming(m))
+          .sort((a, b) => {
+            const da = a.release_date || a.first_air_date || '';
+            const db = b.release_date || b.first_air_date || '';
+            return da.localeCompare(db);
+          })
+          .slice(0, 20);
+        setUpcoming(upcomingList);
 
         const heroes = trendList.filter((item) => item.backdrop_path && item.overview).slice(0, 5);
         setHeroList(heroes.length > 0 ? heroes : trendList.slice(0, 5));
@@ -264,13 +281,23 @@ export const HomeView: React.FC = () => {
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <AppLink
-                  to={heroType === 'tv' ? `/watch/tv/${heroMedia.id}/1/1` : `/watch/movie/${heroMedia.id}`}
-                  className="px-6 sm:px-8 py-3 rounded-2xl bg-[#e50914] hover:bg-rose-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-rose-950/70 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-white text-white ml-0.5" />
-                  <span>Play Now</span>
-                </AppLink>
+                {isUpcoming(heroMedia) ? (
+                  <div
+                    className="px-6 sm:px-8 py-3 rounded-2xl bg-white/10 text-slate-300 font-extrabold text-xs sm:text-sm backdrop-blur-xl border border-white/15 flex items-center gap-2 cursor-not-allowed select-none"
+                    aria-disabled="true"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>Coming Soon</span>
+                  </div>
+                ) : (
+                  <AppLink
+                    to={heroType === 'tv' ? `/watch/tv/${heroMedia.id}/1/1` : `/watch/movie/${heroMedia.id}`}
+                    className="px-6 sm:px-8 py-3 rounded-2xl bg-[#e50914] hover:bg-rose-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-rose-950/70 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-white text-white ml-0.5" />
+                    <span>Play Now</span>
+                  </AppLink>
+                )}
 
                 <AppLink
                   to={`/${heroType}/${heroMedia.id}`}
@@ -351,6 +378,16 @@ export const HomeView: React.FC = () => {
         exploreLink="/explore/movie"
         onExploreClick={() => navigate('/explore/movie')}
       />
+
+      {/* Coming movies & TV — release/air date still in the future */}
+      {upcoming.length > 0 && (
+        <MovieRow
+          title="Upcoming"
+          items={upcoming}
+          exploreLink="/explore/movie"
+          onExploreClick={() => navigate('/explore/movie')}
+        />
+      )}
 
       <MovieRow
         title="Popular Movies"

@@ -7,12 +7,14 @@ import {
   Share2,
   ChevronLeft,
   ChevronRight,
+  Lock,
 } from 'lucide-react';
 import {
   tmdb,
   MediaDetails,
   getImageUrl,
   getBackdropUrl,
+  isUpcoming,
 } from '../lib/tmdb';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useRouter } from '../context/RouterContext';
@@ -216,6 +218,9 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
       ? `/watch/tv/${id}/${selectedSeason}/1`
       : `/watch/movie/${id}`;
 
+  // Not released yet (future release_date / first_air_date) → locked Coming Soon CTA
+  const detailsUpcoming = isUpcoming(details);
+
   const handleToggleBookmark = async () => {
     const isNowSaved = await toggleBookmark(details, mediaType);
     if (isNowSaved) {
@@ -371,13 +376,23 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-3">
-                <AppLink
-                  to={watchPath}
-                  className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#e50914] hover:bg-rose-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-rose-950/60 active:scale-95 transition-all touch-manipulation"
-                >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>Watch Now</span>
-                </AppLink>
+                {detailsUpcoming ? (
+                  <div
+                    className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-white/10 border border-white/15 text-slate-300 font-extrabold text-xs sm:text-sm cursor-not-allowed select-none"
+                    aria-disabled="true"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>Coming Soon</span>
+                  </div>
+                ) : (
+                  <AppLink
+                    to={watchPath}
+                    className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#e50914] hover:bg-rose-500 text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-rose-950/60 active:scale-95 transition-all touch-manipulation"
+                  >
+                    <Play className="w-4 h-4 fill-white" />
+                    <span>Watch Now</span>
+                  </AppLink>
+                )}
 
                 <div className="flex items-center gap-2">
                   <button

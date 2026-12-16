@@ -22,6 +22,7 @@ import {
   Tv2,
   Sliders,
   Palette,
+  RefreshCw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { tmdb, MediaDetails, TVSeasonDetails, getImageUrl, getBackdropUrl } from '../lib/tmdb';
@@ -103,6 +104,23 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const seasonMenuRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  // ── Embed Recovery ──────────────────────────────────────────────────────
+  // The embed is cross-origin, so a failed load shows the browser's broken
+  // frame state that we cannot inspect — and the browser can cache that
+  // state until the iframe URL or key changes. The embed signals readiness
+  // by posting vidrift:* messages; if nothing arrives within the watchdog
+  // window, the frame is presumed broken and remounted with a fresh React
+  // key + a cache-busting _retry query param (max 2 auto-retries per
+  // content load). The "Reload Player" button gives an unlimited manual
+  // budget at any time.
+  const EMBED_WATCHDOG_MS = 8000;
+  const EMBED_MAX_AUTO_RETRIES = 2;
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [autoRetries, setAutoRetries] = useState(0);
+  const autoRetriesRef = useRef(0);
+  const embedAliveRef = useRef(false);
+  const watchdogRef = useRef<number | null>(null);
 
   // Playback & Resume State
   // resumeTime is initialized SYNCHRONOUSLY from saved progress so the FIRST iframe
@@ -399,6 +417,85 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     }
   }, [hasPrev, currentEpisodesList, currentEpIndex, goToEpisode]);
 
+  // ── Embed readiness + watchdog ───────────────────────────────────────────
+  // Any postMessage from an allowed embed origin proves the mounted frame is
+  // alive and running; the first one cancels the pending watchdog.
+  const markEmbedAlive = useCallback(() => {
+    if (embedAliveRef.current) return;
+    embedAliveRef.current = true;
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+  }, []);
+
+  // Identity of the current embed mount. The iframe React key AND the
+  // watchdog effect both derive from this single string, so they stay in
+  // lockstep: any part changing remounts the frame and re-arms the watchdog
+  // with a full fresh window.
+  const embedKey = [
+    id,
+    mediaType,
+    currentSeason,
+    currentEpisode,
+    anilistId ?? 'na',
+    server,
+    accentColor,
+    animeMode,
+    showWatermark,
+    upNextOverlay,
+    `r${reloadNonce}`,
+  ].join('-');
+
+  // Fresh recovery budget whenever the content changes — retry counters are
+  // per content load (movie / season / episode / type), never carried across.
+  const resetEmbedRecovery = () => {
+    autoRetriesRef.current = 0;
+    setAutoRetries(0);
+  };
+  useEffect(() => {
+    resetEmbedRecovery();
+    setReloadNonce(0);
+  }, [id, mediaType, currentSeason, currentEpisode]);
+
+  // Watchdog: if the mounted embed has not signaled readiness via postMessage
+  // within the window, remount it (new key + _retry cache-buster) up to
+  // EMBED_MAX_AUTO_RETRIES times. Cleanup clears the pending timer on every
+  // re-arm and on unmount.
+  useEffect(() => {
+    if (!playerGateOpen) return;
+    embedAliveRef.current = false;
+    if (watchdogRef.current) clearTimeout(watchdogRef.current);
+    watchdogRef.current = window.setTimeout(() => {
+      watchdogRef.current = null;
+      if (embedAliveRef.current) return;
+      const next = autoRetriesRef.current + 1;
+      if (next > EMBED_MAX_AUTO_RETRIES) return;
+      autoRetriesRef.current = next;
+      setAutoRetries(next);
+      showToast(
+        `Embed not responding — reloading player (attempt ${next}/${EMBED_MAX_AUTO_RETRIES})`,
+        'info'
+      );
+      setReloadNonce((n) => n + 1);
+    }, EMBED_WATCHDOG_MS);
+    return () => {
+      if (watchdogRef.current) {
+        clearTimeout(watchdogRef.current);
+        watchdogRef.current = null;
+      }
+    };
+  }, [playerGateOpen, embedKey, showToast]);
+
+  // Manual one-click recovery: fresh auto-retry budget + cache-busted
+  // remount. Content state (movie / season / episode) is untouched, so
+  // playback resumes from saved progress.
+  const handleManualReload = () => {
+    resetEmbedRecovery();
+    setReloadNonce((n) => n + 1);
+    showToast('Reloading player...', 'info');
+  };
+
   // Vidorift postMessage API Handler (https://vidrift.net/docs)
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -406,6 +503,9 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
         // Only accept messages from the Vidorift embed origins (.net is the
         // current host; legacy .in serves the same player and messages).
         if (!/^https:\/\/embed\.vidrift\.(net|in)$/.test(event.origin)) return;
+        // Anything the embed posts proves the frame loaded and is running —
+        // stop the recovery watchdog for this mount.
+        markEmbedAlive();
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (!data || typeof data.type !== 'string' || !data.type.startsWith('vidrift:')) return;
 
@@ -498,6 +598,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     navigate,
     updateProgress,
     showToast,
+    markEmbedAlive,
   ]);
 
   // Active Playback Heartbeat Timer
@@ -596,6 +697,13 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     // the vidrift:resume postMessage (see sendPlayerCommands below); autoplay
     // is on by default (autoplay=0 would wait for a click); server/quality is
     // controlled via vidrift:set, so no server URL parameter is passed.
+    // 6. Cache-busting for recovery remounts: a changed URL guarantees the
+    // browser cannot restore a cached failed/broken frame state for the
+    // retried load (_retry=N increments with every remount attempt).
+    if (reloadNonce > 0) {
+      params.set('_retry', String(reloadNonce));
+    }
+
     const queryString = params.toString();
     return `${baseUrl}?${queryString}`;
   };
@@ -607,6 +715,12 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     try {
+      // Re-apply the pinned server on every fresh mount so server switching
+      // survives remounts (watchdog retries, manual reloads) without losing
+      // episode/movie state. 'auto' needs no command.
+      if (server && server !== 'auto') {
+        win.postMessage({ type: 'vidrift:set', server }, 'https://embed.vidrift.net');
+      }
       if (resumeTime && resumeTime > 15) {
         win.postMessage(
           { type: 'vidrift:resume', currentTime: Math.floor(resumeTime) },
@@ -631,7 +745,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
         );
       }
     } catch {}
-  }, [resumeTime, mediaType, hasNext, upNextOverlay, currentEpisodesList, currentEpIndex, currentSeason]);
+  }, [resumeTime, mediaType, hasNext, upNextOverlay, currentEpisodesList, currentEpIndex, currentSeason, server]);
 
   useEffect(() => {
     if (!playerGateOpen) return;
@@ -811,7 +925,7 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
           {playerGateOpen ? (
             <iframe
               ref={iframeRef}
-              key={`${id}-${mediaType}-${currentSeason}-${currentEpisode}-${server}-${accentColor}-${animeMode}-${showWatermark}-${upNextOverlay}`}
+              key={embedKey}
               src={buildPlayerUrl()}
               title={`Vidorift Player - ${title}`}
               className="w-full h-full border-0 absolute inset-0 z-10"
@@ -891,6 +1005,26 @@ export const WatchPlayerView: React.FC<WatchPlayerViewProps> = ({
               </button>
             </div>
           )}
+
+          {/* Player Recovery Bar — watchdog auto-retry status + one-click
+              manual remount of the cross-origin embed. Always available
+              (movies and TV), independent of the episode quick bar. */}
+          <div className="flex items-center justify-end gap-2 text-[11px]">
+            {autoRetries > 0 && (
+              <span className="mr-auto font-bold text-slate-500">
+                Auto-recovered · {autoRetries}/{EMBED_MAX_AUTO_RETRIES} retries
+              </span>
+            )}
+            <button
+              onClick={handleManualReload}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-bold transition-all bg-white/5 border-white/10 text-slate-200 hover:bg-white/10 hover:text-white active:scale-95 cursor-pointer"
+              title="Remount the embed player with a fresh cache-busted load"
+              aria-label="Reload Player"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-rose-500" />
+              <span>Reload Player</span>
+            </button>
+          </div>
 
           {/* Media Info Summary Card — compact single strip */}
           {details && (

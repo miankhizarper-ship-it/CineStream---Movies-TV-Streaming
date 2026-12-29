@@ -8,10 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
+  Clapperboard,
 } from 'lucide-react';
 import {
   tmdb,
   MediaDetails,
+  VideoResult,
   getImageUrl,
   getBackdropUrl,
   isUpcoming,
@@ -24,6 +26,7 @@ import { EpisodeListSection } from '../components/episodes/EpisodeListSection';
 import { MediaLogo } from '../components/MediaLogo';
 import { SEOHead } from '../components/SEOHead';
 import { AppLink } from '../components/AppLink';
+import { TrailerModal } from '../components/TrailerModal';
 import { getOrigin, truncateDescription } from '../lib/seo';
 
 interface DetailsViewProps {
@@ -40,6 +43,9 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Trailer popup state (YouTube key from the TMDB videos endpoint)
+  const [trailer, setTrailer] = useState<{ key: string; name: string } | null>(null);
+  const [trailerOpen, setTrailerOpen] = useState(false);
 
   const castRowRef = useRef<HTMLDivElement>(null);
   const [canScrollCastLeft, setCanScrollCastLeft] = useState(false);
@@ -221,6 +227,45 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
   // Not released yet (future release_date / first_air_date) → locked Coming Soon CTA
   const detailsUpcoming = isUpcoming(details);
 
+  // ── Trailer popup ───────────────────────────────────────────────────────
+  // Best-match YouTube trailer from a TMDB videos list: official trailer
+  // first, then any trailer, then teaser/clip, then any YouTube result.
+  const pickTrailer = (videos: VideoResult[]): VideoResult | null => {
+    const yt = (videos || []).filter((v) => v.site === 'YouTube' && v.key);
+    return (
+      yt.find((v) => v.type === 'Trailer' && v.official) ||
+      yt.find((v) => v.type === 'Trailer') ||
+      yt.find((v) => v.type === 'Teaser' && v.official) ||
+      yt.find((v) => v.type === 'Teaser') ||
+      yt.find((v) => v.type === 'Clip') ||
+      yt[0] ||
+      null
+    );
+  };
+
+  const handleOpenTrailer = async () => {
+    const fromDetails = pickTrailer(details?.videos?.results || []);
+    if (fromDetails) {
+      setTrailer({ key: fromDetails.key, name: fromDetails.name });
+      setTrailerOpen(true);
+      return;
+    }
+    // videos are appended to details already; only fetch the dedicated
+    // /videos endpoint when they are missing (rare).
+    try {
+      const { results } = await tmdb.getVideos(id, mediaType);
+      const found = pickTrailer(results || []);
+      if (found) {
+        setTrailer({ key: found.key, name: found.name });
+        setTrailerOpen(true);
+      } else {
+        showToast('No trailer available for this title yet.', 'info');
+      }
+    } catch {
+      showToast('Unable to load the trailer right now.', 'error');
+    }
+  };
+
   const handleToggleBookmark = async () => {
     const isNowSaved = await toggleBookmark(details, mediaType);
     if (isNowSaved) {
@@ -395,6 +440,17 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
                 )}
 
                 <div className="flex items-center gap-2">
+                  {/* Small trailer popup option (TMDB /videos YouTube embed) */}
+                  <button
+                    onClick={handleOpenTrailer}
+                    className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl bg-white/10 border border-white/20 text-white hover:bg-white/15 text-xs sm:text-sm font-semibold transition-all active:scale-95 touch-manipulation"
+                    title="Play official trailer"
+                    aria-label="Play trailer"
+                  >
+                    <Clapperboard className="w-4 h-4" />
+                    <span>Trailer</span>
+                  </button>
+
                   <button
                     onClick={handleToggleBookmark}
                     className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl border text-xs sm:text-sm font-semibold transition-all active:scale-95 touch-manipulation ${
@@ -440,7 +496,9 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 mt-8 space-y-10">
         {/* TV Series Season & Episode Overhauled Section */}
-        {mediaType === 'tv' && details.seasons && details.seasons.length > 0 && (
+        {/* Coming Soon titles have not premiered yet — no episodes exist, so
+            the episode guide is hidden entirely for them. */}
+        {mediaType === 'tv' && !detailsUpcoming && details.seasons && details.seasons.length > 0 && (
           <EpisodeListSection
             tvShowId={id}
             seasons={details.seasons.map((s) => ({
@@ -535,6 +593,16 @@ export const DetailsView: React.FC<DetailsViewProps> = ({ id, mediaType }) => {
           />
         )}
       </div>
+
+      {/* Trailer popup player (YouTube embed from TMDB videos) */}
+      {trailerOpen && trailer && (
+        <TrailerModal
+          videoKey={trailer.key}
+          title={trailer.name || 'Official Trailer'}
+          mediaTitle={title}
+          onClose={() => setTrailerOpen(false)}
+        />
+      )}
     </div>
   );
 };

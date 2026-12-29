@@ -27,6 +27,10 @@
       "/download-app/*",
       "/download",
       "/apk",
+      // Static site pages — Worker first so they get their own SEO meta
+      "/about",
+      "/privacy",
+      "/terms",
       // The FMOV embed fetches the watermark logo cross-origin; routing it
       // through the Worker lets OPTIONS preflights get a proper 204+CORS
       // response instead of the asset store's bare 405.

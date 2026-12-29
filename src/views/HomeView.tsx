@@ -3,6 +3,8 @@ import { Play, Info, Plus, Check, Star, Lock } from 'lucide-react';
 import { tmdb, TMDBMedia, getBackdropUrl, isUpcoming } from '../lib/tmdb';
 import { MovieRow } from '../components/MovieRow';
 import { MediaLogo } from '../components/MediaLogo';
+import { ProvidersSection } from '../components/ProvidersSection';
+import { AiringTodaySection } from '../components/AiringTodaySection';
 import { SEOHead } from '../components/SEOHead';
 import { AppLink } from '../components/AppLink';
 import { getOrigin } from '../lib/seo';
@@ -379,6 +381,9 @@ export const HomeView: React.FC = () => {
         onExploreClick={() => navigate('/explore/movie')}
       />
 
+      {/* Streaming provider quick-browse tiles (small logo icons) */}
+      <ProvidersSection />
+
       {/* Coming movies & TV — release/air date still in the future */}
       {upcoming.length > 0 && (
         <MovieRow
@@ -404,6 +409,9 @@ export const HomeView: React.FC = () => {
         exploreLink="/explore/tv"
         onExploreClick={() => navigate('/explore/tv')}
       />
+
+      {/* TV series airing today (TMDB /tv/airing_today) — 3 cards per column */}
+      <AiringTodaySection />
 
       {/* Android App Download Banner (Visible on Large PC Screen View, Hidden on Mobile View) */}
       <section className="my-10 px-4 sm:px-6 md:px-12 hidden lg:block cv-auto">

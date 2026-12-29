@@ -68,6 +68,34 @@ export const Footer: React.FC = () => {
 
           <div>
             <h2 className="font-semibold text-slate-200 mb-2.5 uppercase tracking-wider text-[10px]">
+              Company & Legal
+            </h2>
+            <ul className="space-y-1.5">
+              <li>
+                <AppLink to="/about" className="hover:text-white transition-colors">
+                  About Us
+                </AppLink>
+              </li>
+              <li>
+                <AppLink to="/privacy" className="hover:text-white transition-colors">
+                  Privacy Policy
+                </AppLink>
+              </li>
+              <li>
+                <AppLink to="/terms" className="hover:text-white transition-colors">
+                  Terms of Service
+                </AppLink>
+              </li>
+              <li>
+                <AppLink to="/search" className="hover:text-white transition-colors">
+                  Browse & Filter
+                </AppLink>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h2 className="font-semibold text-slate-200 mb-2.5 uppercase tracking-wider text-[10px]">
               Library & App
             </h2>
             <ul className="space-y-1.5">
@@ -111,7 +139,10 @@ export const Footer: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <Shield className="w-3.5 h-3.5 text-[#e50914]" />
-          <span>FMOV Embedded Player</span>
+          <span>Vidrift Embedded Player</span>
+          <span aria-hidden="true" className="text-slate-700">|</span>
+          <AppLink to="/privacy" className="hover:text-slate-300 transition-colors">Privacy</AppLink>
+          <AppLink to="/terms" className="hover:text-slate-300 transition-colors">Terms</AppLink>
         </div>
       </div>
     </footer>

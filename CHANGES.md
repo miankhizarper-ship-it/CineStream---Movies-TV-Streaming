@@ -116,3 +116,61 @@ project production-ready for Cloudflare Workers deployment.
   - `_headers` rules applied (icons, sw.js, security headers)
 - `npx wrangler deploy --dry-run` — config validated: 308 asset files,
   Worker bundle 7.65 KiB (2.27 KiB gzip)
+
+
+## Vidrift v2 — Site Updates (2026-12-30)
+
+Applied on top of the cinestream-vidrift build (vidrift embed + player
+recovery system + Coming Soon/Upcoming logic):
+
+1. **Google tag (GTM) — new container `GTM-T2T2NVNB`**
+   - `index.html`: replaced the previous tag (GTM-NQRLQNSJ) with the new
+     Google tag exactly as provided, immediately after `<head>`; still exactly
+     one Google tag site-wide (SPA — the single head covers every route).
+
+2. **Coming Soon details pages**
+   - `src/views/DetailsView.tsx`: unreleased titles (future release/air date)
+     no longer render the Seasons & Episodes section — no episodes exist yet.
+     The Coming Soon locked CTA stays, and the new Trailer button still works.
+
+3. **Trailer popup player**
+   - New `src/components/TrailerModal.tsx`: 16:9 YouTube embed
+     (youtube-nocookie) sourced from TMDB `/movie|tv/{id}/videos`, ESC/backdrop
+     close, scroll lock, audio stops on close (iframe unmounts).
+   - `src/views/DetailsView.tsx`: small "Trailer" button beside the action
+     buttons; picks official Trailer > Trailer > Teaser > Clip from the
+     appended videos list, falls back to the dedicated videos endpoint, and
+     toasts when no trailer exists.
+
+4. **About / Privacy Policy / Terms pages + sitemap**
+   - New `src/views/LegalPagesView.tsx` (AboutView, PrivacyPolicyView,
+     TermsOfServiceView) with full per-page SEOHead metadata.
+   - `src/context/RouterContext.tsx`: `about` / `privacy` / `terms` route
+     types + path parsing + hash-route regex.
+   - `src/App.tsx`: lazy-mounted legal routes (about/privacy/terms), hero-type
+     layout group so the pages clear the fixed navbar.
+   - `src/components/Footer.tsx`: new "Company & Legal" column (About,
+     Privacy, Terms), bottom bar links, corrected player label (Vidrift).
+   - `seo-server.ts` + `public/sitemap.xml`: route metadata and sitemap
+     entries for `/about`, `/privacy`, `/terms` (sitemap now 59 URLs).
+
+5. **Streaming Providers section (home)**
+   - New `src/components/ProvidersSection.tsx`: small TMDB provider logo
+     tiles (Netflix, Prime Video, Disney+, Max, Hulu, Apple TV+, Paramount+)
+     fetched from `/watch/providers/{movie,tv}` (US region) with colored
+     initial-chip fallback; each tile deep-links Explore via `?provider={id}`.
+   - `src/lib/tmdb.ts`: `WatchProvider` type + `tmdb.getWatchProviders()`.
+   - `src/views/ExploreView.tsx`: initializes the provider filter from
+     `?provider=` so the tiles land on a pre-filtered grid.
+
+6. **Airing Today section (home)**
+   - New `src/components/AiringTodaySection.tsx`: TMDB `/tv/airing_today`,
+     12 shows in a multi-column grid (3 compact cards per column — 4 columns
+     on desktop, 2 on small screens, 1 on phones). Each card: poster thumbnail,
+     title, green "CC" episode-count badge (lazy batch details fetch behind
+     requestIdleCallback), blue likes badge (vote count, compact 1.2K
+     formatting), TV tag, and a "View more >" link to /explore/tv.
+   - `src/views/HomeView.tsx`: mounts the new sections (providers after
+     Trending Today, airing today after Top Rated TV Series).
+
+Verified: `npx tsc --noEmit` clean, `npm run build` OK.

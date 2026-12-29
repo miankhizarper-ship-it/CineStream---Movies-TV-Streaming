@@ -11,6 +11,9 @@ export type RouteType =
   | 'person'
   | 'mylist'
   | 'download-app'
+  | 'about'
+  | 'privacy'
+  | 'terms'
   | 'profile';
 
 export interface RouteState {
@@ -97,6 +100,16 @@ function parsePath(fullPath: string): RouteState {
     };
   }
 
+  // /about, /privacy, /terms — static site pages
+  if (segments[0] === 'about' || segments[0] === 'privacy' || segments[0] === 'terms') {
+    return {
+      type: segments[0],
+      params: {},
+      query,
+      rawPath: fullPath,
+    };
+  }
+
   // /explore/:type
   if (segments[0] === 'explore') {
     return {
@@ -171,7 +184,7 @@ function parsePath(fullPath: string): RouteState {
 export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const getFullLocation = () => {
     const hash = window.location.hash;
-    if (hash && /^#\/?(movie|tv|watch|explore|search|person|mylist|profile|download|apk)(\/|$|\?)/i.test(hash)) {
+    if (hash && /^#\/?(movie|tv|watch|explore|search|person|mylist|profile|download|apk|about|privacy|terms)(\/|$|\?)/i.test(hash)) {
       return hash.slice(1);
     }
     return window.location.pathname + window.location.search;

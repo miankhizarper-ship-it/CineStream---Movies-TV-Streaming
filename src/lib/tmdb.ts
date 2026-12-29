@@ -141,6 +141,19 @@ export interface Genre {
   name: string;
 }
 
+/**
+ * TMDB watch provider (/watch/providers/{movie|tv}) entry. `logo_path` is a
+ * TMDB image path rendered at w92/w154 for the small provider icons used on
+ * the home page "Streaming Providers" section.
+ */
+export interface WatchProvider {
+  provider_id: number;
+  provider_name: string;
+  logo_path: string | null;
+  popularity?: number;
+  display_priorities?: Record<string, number>;
+}
+
 const FALLBACK_MOVIES: TMDBMedia[] = [
   {
     id: 1001,
@@ -365,7 +378,7 @@ async function fetchTMDB<T>(
       if (endpoint.includes('/trending/') || endpoint.includes('/movie/popular') || endpoint.includes('/discover/movie') || endpoint.includes('/movie/top_rated') || endpoint.includes('/movie/upcoming')) {
         return { results: FALLBACK_MOVIES, total_pages: 1, total_results: FALLBACK_MOVIES.length } as unknown as T;
       }
-      if (endpoint.includes('/tv/popular') || endpoint.includes('/tv/top_rated') || endpoint.includes('/discover/tv') || endpoint.includes('/tv/on_the_air')) {
+      if (endpoint.includes('/tv/popular') || endpoint.includes('/tv/top_rated') || endpoint.includes('/discover/tv') || endpoint.includes('/tv/on_the_air') || endpoint.includes('/tv/airing_today')) {
         const tvItems = FALLBACK_MOVIES.filter(m => m.media_type === 'tv' || m.first_air_date);
         return { results: tvItems.length > 0 ? tvItems : FALLBACK_MOVIES, total_pages: 1, total_results: FALLBACK_MOVIES.length } as unknown as T;
       }
@@ -586,6 +599,17 @@ export const tmdb = {
   ): Promise<{ logos: any[]; posters: any[]; backdrops: any[] }> => {
     return fetchTMDB(`/${type}/${id}/images`, {
       include_image_language: 'en,null',
+    });
+  },
+
+  // Watch providers (/watch/providers/{movie|tv}) — logos for the home
+  // "Streaming Providers" section. Region-scoped (US by default).
+  getWatchProviders: async (
+    type: 'movie' | 'tv',
+    watchRegion: string = 'US'
+  ): Promise<{ results: WatchProvider[] }> => {
+    return fetchTMDB(`/watch/providers/${type}`, {
+      watch_region: watchRegion,
     });
   },
 

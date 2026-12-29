@@ -189,6 +189,9 @@ export async function buildSitemapXml(origin?: string): Promise<string> {
     { loc: `${baseUrl}/search`, lastmod: today, changefreq: 'weekly', priority: '0.7' },
     { loc: `${baseUrl}/download-app`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
     { loc: `${baseUrl}/download-app/windows`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
+    { loc: `${baseUrl}/about`, lastmod: today, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${baseUrl}/privacy`, lastmod: today, changefreq: 'yearly', priority: '0.5' },
+    { loc: `${baseUrl}/terms`, lastmod: today, changefreq: 'yearly', priority: '0.5' },
   ];
 
   const catalog = await getDynamicCatalogIds();
@@ -263,6 +266,39 @@ export function getServerRouteMeta(pathname: string, origin?: string): RouteMeta
     return {
       title: 'Explore TV Series by Genre & Network | CineStream',
       description: 'Discover trending TV shows, top-rated series, and binge-worthy episodes across every genre and network on CineStream.',
+      canonical,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow',
+    };
+  }
+
+  if (cleanPath === '/about') {
+    return {
+      title: 'About CineStream – Our Mission & Features',
+      description: 'Learn about CineStream: a lightning-fast streaming discovery platform for movies and TV series with 4K playback, smart search, synced watchlists, and multi-platform apps.',
+      canonical,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow',
+    };
+  }
+
+  if (cleanPath === '/privacy') {
+    return {
+      title: 'Privacy Policy | CineStream',
+      description: 'Read the CineStream privacy policy: what data we collect, why we collect it, the third-party services involved, and the rights you have over your information.',
+      canonical,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow',
+    };
+  }
+
+  if (cleanPath === '/terms') {
+    return {
+      title: 'Terms of Service | CineStream',
+      description: 'The CineStream terms of service: acceptable use, account rules, intellectual property and DMCA takedown notices, third-party content disclaimers, and limitation of liability.',
       canonical,
       ogType: 'website',
       ogImage: defaultImage,

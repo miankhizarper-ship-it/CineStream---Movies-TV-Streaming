@@ -37,6 +37,11 @@ const MyListView = lazy(() =>
 const DownloadAppView = lazy(() =>
   import('./views/DownloadAppView').then((m) => ({ default: m.DownloadAppView }))
 );
+const LegalPages = {
+  about: lazy(() => import('./views/LegalPagesView').then((m) => ({ default: m.AboutView }))),
+  privacy: lazy(() => import('./views/LegalPagesView').then((m) => ({ default: m.PrivacyPolicyView }))),
+  terms: lazy(() => import('./views/LegalPagesView').then((m) => ({ default: m.TermsOfServiceView }))),
+};
 
 const RouteLoadingFallback: React.FC = () => (
   <div className="w-full min-h-[75dvh] flex flex-col items-center justify-center gap-3 text-slate-400">
@@ -152,6 +157,12 @@ const MainContent: React.FC = () => {
         return <MyListView />;
       case 'download-app':
         return <DownloadAppView platform={(route.params.platform as 'android' | 'windows') || 'android'} />;
+      case 'about':
+        return <LegalPages.about />;
+      case 'privacy':
+        return <LegalPages.privacy />;
+      case 'terms':
+        return <LegalPages.terms />;
       case 'profile':
         return <MyListView />;
       default:
@@ -163,7 +174,10 @@ const MainContent: React.FC = () => {
     route.type === 'home' ||
     route.type === 'movie' ||
     route.type === 'tv' ||
-    route.type === 'person';
+    route.type === 'person' ||
+    route.type === 'about' ||
+    route.type === 'privacy' ||
+    route.type === 'terms';
 
   return (
     <div className="flex flex-col min-h-[100dvh] w-full overflow-x-hidden bg-[#07080a] text-slate-100 antialiased selection:bg-[#e50914] selection:text-white">

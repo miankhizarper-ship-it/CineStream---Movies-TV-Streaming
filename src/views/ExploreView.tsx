@@ -189,7 +189,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [selectedLanguage, setSelectedLanguage] = useState<string>('');
 
   // Other filters
-  const [selectedProvider, setSelectedProvider] = useState<string>('all');
+  // Provider can be deep-linked from the home "Streaming Providers" tiles via
+  // /explore/movie?provider={id} (netflix, prime, disney, hbo, hulu, apple, paramount).
+  const [selectedProvider, setSelectedProvider] = useState<string>(() => {
+    const q = (route.query.provider || '').toLowerCase();
+    return q && q !== 'all' && STREAMING_PROVIDERS.some((p) => p.id === q) ? q : 'all';
+  });
   const [selectedYear, setSelectedYear] = useState<string>('');
   const [sortBy, setSortBy] = useState<string>('popularity.desc');
 
